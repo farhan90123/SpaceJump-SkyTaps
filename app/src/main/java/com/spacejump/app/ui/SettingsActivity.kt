@@ -89,7 +89,7 @@ class SettingsActivity : AppCompatActivity() {
         setupRows.removeAllViews()
         val accessibility = Setup.accessibilityOn()
         val mic = Setup.micAllowed(this)
-        val key = secrets.openRouterKey
+        val geminiKeys = secrets.geminiApiKeys
         setupRows.addView(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
@@ -97,13 +97,13 @@ class SettingsActivity : AppCompatActivity() {
         setupRows.addView(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
         })
-        setupRows.addView(row("OpenRouter key", if (key.isBlank()) "Add" else "Saved · sk-or-…${key.takeLast(4)}", done = key.isNotBlank()) {
-            editKey()
-        })
-
-        val geminiKey = secrets.geminiApiKey
-        setupRows.addView(row("Gemini API key", if (geminiKey.isBlank()) "Optional" else "Saved · …${geminiKey.takeLast(4)}", done = if (geminiKey.isBlank()) null else true) {
-            editGeminiKey()
+        val keySummary = when {
+            geminiKeys.isEmpty() -> "Add"
+            geminiKeys.size == 1 -> "Saved · 1 key (…${geminiKeys.first().takeLast(4)})"
+            else -> "Saved · ${geminiKeys.size} keys"
+        }
+        setupRows.addView(row("Gemini API keys", keySummary, done = geminiKeys.isNotEmpty()) {
+            editGeminiKeys()
         })
 
         modelRows.removeAllViews()
@@ -170,44 +170,39 @@ class SettingsActivity : AppCompatActivity() {
         addView(view)
     }
 
-    private fun editKey() {
-        val field = input("sk-or-…", password = true)
+    private fun editGeminiKeys() {
+        val current = secrets.geminiApiKeys
+        val field = EditText(this).apply {
+            hint = "AIza…\nAIza… (one key per line)"
+            isSingleLine = false
+            minLines = 3
+            maxLines = 8
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            if (current.isNotEmpty()) setText(current.joinToString("\n"))
+        }
         MaterialAlertDialogBuilder(this)
-            .setTitle("OpenRouter key")
-            .setMessage("Create one at openrouter.ai/keys. It's stored encrypted on this phone.")
+            .setTitle("Gemini API keys")
+            .setMessage(
+                "Add one or more Google AI Studio keys (aistudio.google.com/apikey), one per line. " +
+                    "On HTTP 429 rate limits, SpaceJump automatically rotates to the next key. " +
+                    "Keys are stored encrypted on this phone."
+            )
             .setView(padded(field))
             .setPositiveButton("Save") { _, _ ->
-                val value = field.text.toString().trim()
-                if (value.isNotEmpty()) {
-                    secrets.openRouterKey = value
-                    toast("Key saved")
-                }
+                val keys = com.spacejump.app.data.GeminiKeyPool.parse(field.text.toString())
+                secrets.geminiApiKeys = keys
+                toast(
+                    when {
+                        keys.isEmpty() -> "Keys cleared"
+                        keys.size == 1 -> "1 Gemini key saved"
+                        else -> "${keys.size} Gemini keys saved"
+                    }
+                )
                 render()
             }
-            .setNeutralButton("Remove") { _, _ ->
-                secrets.openRouterKey = ""
-                render()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun editGeminiKey() {
-        val field = input("AIza…", password = true)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Gemini API key")
-            .setMessage("Create one at aistudio.google.com/apikey. Used only for Gemini Live listening and stored encrypted on this phone.")
-            .setView(padded(field))
-            .setPositiveButton("Save") { _, _ ->
-                val value = field.text.toString().trim()
-                if (value.isNotEmpty()) {
-                    secrets.geminiApiKey = value
-                    toast("Gemini key saved")
-                }
-                render()
-            }
-            .setNeutralButton("Remove") { _, _ ->
-                secrets.geminiApiKey = ""
+            .setNeutralButton("Remove all") { _, _ ->
+                secrets.geminiApiKeys = emptyList()
                 render()
             }
             .setNegativeButton("Cancel", null)
@@ -234,18 +229,18 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun customModel(main: Boolean) {
-        val field = input("provider/model-name", password = false)
+        val field = input("gemini-3.8-flash", password = false)
         MaterialAlertDialogBuilder(this)
-            .setTitle("OpenRouter model ID")
-            .setMessage("Any model on openrouter.ai/models that accepts images.")
+            .setTitle("Gemini model ID")
+            .setMessage("Any Gemini model ID that supports generateContent and images.")
             .setView(padded(field))
             .setPositiveButton("Save") { _, _ ->
-                val id = field.text.toString().trim()
-                if (id.contains('/')) {
+                val id = field.text.toString().trim().removePrefix("models/")
+                if (id.isNotEmpty() && !id.contains(' ')) {
                     if (main) settings.primaryModel = id else settings.fallbackModel = id
                     render()
                 } else {
-                    toast("Model IDs look like provider/model-name")
+                    toast("Enter a valid Gemini model ID, e.g. gemini-3.8-flash")
                 }
             }
             .setNegativeButton("Cancel", null)

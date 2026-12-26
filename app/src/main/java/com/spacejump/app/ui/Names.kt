@@ -6,10 +6,10 @@ import com.spacejump.app.speech.VoiceEngine
 
 object Names {
     private val models = linkedMapOf(
-        Models.DEEPSEEK_FLASH to "DeepSeek V4.1 Flash",
-        Models.GPT_TERRA to "GPT-6.1 Terra",
-        Models.GEMINI_FLASH to "Gemini 3.5 Flash",
-        Models.CLAUDE_OPUS to "Claude Opus 5.5",
+        Models.GEMINI_38_FLASH to "Gemini 3.8 Flash",
+        Models.GEMINI_35_FLASH_LITE to "Gemini 3.5 Flash-Lite",
+        Models.GEMINI_36_FLASH to "Gemini 3.6 Flash",
+        Models.GEMINI_31_FLASH_LITE to "Gemini 3.1 Flash-Lite",
     )
 
     val modelIds: List<String> get() = models.keys.toList()

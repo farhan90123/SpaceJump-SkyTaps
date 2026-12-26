@@ -11,7 +11,6 @@ import com.spacejump.app.model.PlanRequest
 import com.spacejump.app.model.Planner
 import com.spacejump.app.model.PlannerException
 import com.spacejump.app.model.Screen
-import com.spacejump.app.model.creditProblem
 import com.spacejump.app.phone.PhoneControl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -59,33 +58,21 @@ class HearingTest {
         assertEquals("Notes, Remove all", RecentsScreen.describe(screen))
     }
 
-    @Test fun creditErrorsSayWhatToDo() {
-        val text = creditProblem("deepseek-v4.1-flash-1214", "This request would exceed your available credits given your current in-flight requests")
-        assertTrue(text.contains("OpenRouter credits are too low"))
-        assertTrue(text.contains("same OpenRouter account"))
-    }
-
-    @Test fun theBackupIsNotAskedWhenCreditsRanOut() = runBlocking {
+    @Test fun theBackupIsAskedWhenMainModelFails() = runBlocking {
         var backupAsked = false
         val main = object : Planner {
-            override val name = "main"
+            override val name = "gemini-3.8-flash"
             override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
-                throw PlannerException(creditProblem("main", "in-flight"))
+                throw PlannerException("gemini-3.8-flash: HTTP 429 quota/rate limit reached")
             }
         }
         val backup = object : Planner {
-            override val name = "backup"
+            override val name = "gemini-3.5-flash-lite"
             override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) { backupAsked = true }
         }
         val screen = Screen(1000, 2000, emptyList(), "", "", keyboard = false, jpeg = null, takenAt = 1L)
-        val failed = try {
-            BackedUpPlanner(main, backup).plan(PlanRequest("x", false, emptyList(), screen)) {}
-            false
-        } catch (e: PlannerException) {
-            true
-        }
-        assertTrue(failed)
-        assertFalse(backupAsked)
+        BackedUpPlanner(main, backup).plan(PlanRequest("x", false, emptyList(), screen)) {}
+        assertTrue(backupAsked)
     }
 
     private class OneScreenPhone : PhoneControl {

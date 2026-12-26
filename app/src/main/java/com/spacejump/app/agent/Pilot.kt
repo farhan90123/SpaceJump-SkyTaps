@@ -645,7 +645,7 @@ class Pilot(
             say(if (e.title == "Gave up") "I couldn't get that done, so I stopped. Tell me another way to try." else e.message ?: "")
             fail(m, e.title, e.message ?: "")
         } catch (e: PlannerException) {
-            say(if (e.message?.contains("credits") == true) "Your OpenRouter credits are too low, so I can't think right now." else "I couldn't reach the AI just now.")
+            say(if (e.message?.contains("rate limit", ignoreCase = true) == true) "Gemini rate limit reached right now. Wait a moment or add another key." else "I couldn't reach the AI just now.")
             fail(m, "Model problem", e.message ?: "")
         } catch (e: PhoneException) {
             say("The phone didn't let me do that.")

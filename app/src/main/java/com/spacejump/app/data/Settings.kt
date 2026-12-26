@@ -12,7 +12,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The OpenRouter key, encrypted with a key that never leaves the phone's Android Keystore. */
+/** Gemini API keys, encrypted with a key that never leaves the phone's Android Keystore. */
 class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
@@ -29,13 +29,25 @@ class SecretStore(context: Context) {
         return generator.generateKey()
     }
 
-    var openRouterKey: String
-        get() = readSecret(OPENROUTER)
-        set(value) = writeSecret(OPENROUTER, value)
+    /** All saved Gemini API keys (one or more, in order, deduplicated). */
+    var geminiApiKeys: List<String>
+        get() {
+            val multi = readSecret(GEMINI_KEYS)
+            if (multi.isNotBlank()) return GeminiKeyPool.parse(multi)
+            val single = readSecret(GEMINI)
+            return if (single.isNotBlank()) GeminiKeyPool.parse(single) else emptyList()
+        }
+        set(value) {
+            val clean = value.flatMap { GeminiKeyPool.parse(it) }.distinct()
+            writeSecret(GEMINI_KEYS, clean.joinToString("\n"))
+            writeSecret(GEMINI, clean.firstOrNull().orEmpty())
+        }
 
     var geminiApiKey: String
-        get() = readSecret(GEMINI)
-        set(value) = writeSecret(GEMINI, value)
+        get() = geminiApiKeys.firstOrNull().orEmpty()
+        set(value) {
+            geminiApiKeys = if (value.isBlank()) emptyList() else GeminiKeyPool.parse(value)
+        }
 
     private fun readSecret(name: String): String {
         val stored = prefs.getString(name, null) ?: return ""
@@ -62,8 +74,8 @@ class SecretStore(context: Context) {
 
     companion object {
         private const val ALIAS = "spacejump_secrets"
-        private const val OPENROUTER = "openrouter"
         private const val GEMINI = "gemini_api_key"
+        private const val GEMINI_KEYS = "gemini_api_keys"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }

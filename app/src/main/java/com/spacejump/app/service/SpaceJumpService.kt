@@ -19,9 +19,10 @@ import com.spacejump.app.agent.AgentStatus
 import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Hearing
 import com.spacejump.app.data.AppSettings
+import com.spacejump.app.data.GeminiKeyPool
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.model.BackedUpPlanner
-import com.spacejump.app.model.OpenRouterPlanner
+import com.spacejump.app.model.GeminiPlanner
 import com.spacejump.app.phone.AccessibilityPhone
 import com.spacejump.app.phone.PaymentApps
 import com.spacejump.app.phone.PaymentPolicy
@@ -146,12 +147,15 @@ class SpaceJumpService : AccessibilityService() {
             return "Close excluded apps before starting SpaceJump"
         }
         val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
-        val key = SecretStore(this).openRouterKey
-        if (key.isBlank()) return "Add your OpenRouter API key first"
+        val geminiKeys = SecretStore(this).geminiApiKeys
+        if (geminiKeys.isEmpty()) return "Add at least one Gemini API key first"
+        val keyPool = GeminiKeyPool(geminiKeys)
         val settings = AppSettings(this)
-        val main = OpenRouterPlanner(settings.primaryModel, key)
+        val main = GeminiPlanner(settings.primaryModel, keyPool, note = { SessionBus.add(it) })
         val backupId = settings.fallbackModel
-        val backup = if (backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
+        val backup = if (backupId.isBlank() || backupId == settings.primaryModel) null else {
+            GeminiPlanner(backupId, keyPool, note = { SessionBus.add(it) })
+        }
 
         startForegroundNotice()
 
@@ -194,11 +198,8 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.keepScreenOn(true)
         }
 
-        val geminiKey = SecretStore(this).geminiApiKey
-        val selectedEngine = VoiceEngine.resolve(settings.voiceEngine, geminiKey.isNotBlank())
-        if (settings.voiceEngine == VoiceEngine.GEMINI_LIVE && geminiKey.isBlank()) {
-            SessionBus.add("No Gemini API key saved; using Android Speech")
-        }
+        val liveKey = keyPool.nextKey().orEmpty()
+        val selectedEngine = VoiceEngine.resolve(settings.voiceEngine, liveKey.isNotBlank())
         val onPartialCb: (String) -> Unit = { text ->
             heardSpeech()
             SessionBus.heard.value = text
@@ -234,7 +235,7 @@ class SpaceJumpService : AccessibilityService() {
 
         val listener: VoiceInput = if (selectedEngine == VoiceEngine.GEMINI_LIVE) {
             GeminiLiveListener(
-                apiKey = geminiKey,
+                apiKey = liveKey,
                 language = settings.language,
                 onPartial = onPartialCb,
                 onFinal = onFinalCb,
@@ -268,6 +269,7 @@ class SpaceJumpService : AccessibilityService() {
                 "Listening engine: Android / Local Speech"
             },
         )
+        SessionBus.add("Gemini API keys loaded: ${keyPool.size}")
         sessionScope.launch {
             knownApps = hands.installedApps()
             listener.bias = Hearing.biasing(knownApps)
