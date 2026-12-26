@@ -30,31 +30,40 @@ class SecretStore(context: Context) {
     }
 
     var openRouterKey: String
-        get() {
-            val stored = prefs.getString(OPENROUTER, null) ?: return ""
-            return try {
-                val bytes = Base64.decode(stored, Base64.NO_WRAP)
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
-                String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
-            } catch (e: Exception) {
-                ""
-            }
-        }
-        set(value) {
-            if (value.isBlank()) {
-                prefs.edit().remove(OPENROUTER).apply()
-                return
-            }
+        get() = readSecret(OPENROUTER)
+        set(value) = writeSecret(OPENROUTER, value)
+
+    var geminiApiKey: String
+        get() = readSecret(GEMINI)
+        set(value) = writeSecret(GEMINI, value)
+
+    private fun readSecret(name: String): String {
+        val stored = prefs.getString(name, null) ?: return ""
+        return try {
+            val bytes = Base64.decode(stored, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, key())
-            val sealed = cipher.iv + cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
-            prefs.edit().putString(OPENROUTER, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+            String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
+        } catch (e: Exception) {
+            ""
         }
+    }
+
+    private fun writeSecret(name: String, value: String) {
+        if (value.isBlank()) {
+            prefs.edit().remove(name).apply()
+            return
+        }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.iv + cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
+        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+    }
 
     companion object {
         private const val ALIAS = "spacejump_secrets"
         private const val OPENROUTER = "openrouter"
+        private const val GEMINI = "gemini_api_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }
@@ -73,4 +82,9 @@ class AppSettings(context: Context) {
     var language: String
         get() = prefs.getString("language", SpeechLanguage.AUTO) ?: SpeechLanguage.AUTO
         set(value) = prefs.edit().putString("language", value.trim()).apply()
+
+    var voiceEngine: String
+        get() = prefs.getString("voice_engine", com.spacejump.app.speech.VoiceEngine.AUTO)
+            ?: com.spacejump.app.speech.VoiceEngine.AUTO
+        set(value) = prefs.edit().putString("voice_engine", value.trim()).apply()
 }

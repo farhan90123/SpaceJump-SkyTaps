@@ -2,6 +2,7 @@ package com.spacejump.app.ui
 
 import com.spacejump.app.agent.SpeechLanguage
 import com.spacejump.app.model.Models
+import com.spacejump.app.speech.VoiceEngine
 
 object Names {
     private val models = linkedMapOf(
@@ -36,4 +37,18 @@ object Names {
     )
 
     fun language(code: String): String = languages[code] ?: code
+
+    val voiceEngines = linkedMapOf(
+        VoiceEngine.AUTO to "Auto (Gemini Live if key saved)",
+        VoiceEngine.GEMINI_LIVE to "Gemini Live (SkyTaps)",
+        VoiceEngine.LOCAL_ANDROID to "Android / Local Speech",
+    )
+
+    val voiceEngineNotes = mapOf(
+        VoiceEngine.AUTO to "Uses Gemini Live when a Gemini key is saved, otherwise Android Speech",
+        VoiceEngine.GEMINI_LIVE to "Real-time Gemini Live WebSocket listening (requires Gemini API key)",
+        VoiceEngine.LOCAL_ANDROID to "SpaceJump's built-in online and offline Android recognizer",
+    )
+
+    fun voiceEngine(code: String): String = voiceEngines[code] ?: voiceEngines.getValue(VoiceEngine.AUTO)
 }

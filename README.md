@@ -167,6 +167,39 @@ To change it later, tap **OpenRouter key** again. **Remove** deletes it from the
 
 That's it. Go back to the home screen and tap **Talk**.
 
+### Optional: Gemini Live listening (SkyTaps)
+
+This build integrates the real-time Gemini Live WebSocket listening subsystem from
+[SkyTaps](https://github.com/himanshujain112/skytaps) while preserving SpaceJump's complete AI
+agent (`Pilot` + OpenRouter), tools, accessibility automation, and built-in Android/local
+speech recognizer.
+
+To enable Gemini Live listening:
+
+1. Create a free or paid API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+2. In SpaceJump, open **Settings → Setup → Gemini API key**, paste the key, and tap **Save**.
+   It is encrypted with Android Keystore alongside your OpenRouter key and sent only to Google's
+   `BidiGenerateContent` WebSocket endpoint (`models/gemini-live-1`).
+3. Under **Settings → Models → Voice engine**, choose:
+   - **Auto (Gemini Live if key saved)** *(default)* — uses SkyTaps' Gemini Live listener when a
+     Gemini key is saved, otherwise SpaceJump's Android / Local Speech recognizer.
+   - **Gemini Live (SkyTaps)** — explicitly selects real-time Gemini Live listening.
+   - **Android / Local Speech** — keeps SpaceJump's original online and offline on-device recognizer.
+
+What stays unchanged: SpaceJump's OpenRouter planner, system prompts, reasoning loop, tool
+execution, accessibility actions, payment app auto-off, floating status pill, TTS speaker,
+and offline speech pack support.
+
+### Build from source
+
+Requires JDK 17 and Android SDK (API 35):
+
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
 ### Choose models (optional)
 
 The defaults work out of the box:

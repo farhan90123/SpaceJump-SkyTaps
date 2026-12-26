@@ -27,6 +27,9 @@ import com.spacejump.app.phone.PaymentApps
 import com.spacejump.app.phone.PaymentPolicy
 import android.view.accessibility.AccessibilityWindowInfo
 import com.spacejump.app.speech.SpeechListener
+import com.spacejump.app.speech.VoiceEngine
+import com.spacejump.app.speech.VoiceInput
+import com.spacejump.app.speech.geminilive.GeminiLiveListener
 import com.spacejump.app.ui.MainActivity
 import com.spacejump.app.ui.StatusOverlay
 import kotlinx.coroutines.CoroutineScope
@@ -60,7 +63,7 @@ class SpaceJumpService : AccessibilityService() {
     private lateinit var payments: PaymentPolicy
     private var disabling = false
     private var phone: AccessibilityPhone? = null
-    private var speech: SpeechListener? = null
+    private var speech: VoiceInput? = null
     private var speaker: Speaker? = null
     private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
@@ -191,45 +194,80 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.keepScreenOn(true)
         }
 
-        val listener = SpeechListener(
-            context = this,
-            language = settings.language,
-            onPartial = { text ->
+        val geminiKey = SecretStore(this).geminiApiKey
+        val selectedEngine = VoiceEngine.resolve(settings.voiceEngine, geminiKey.isNotBlank())
+        if (settings.voiceEngine == VoiceEngine.GEMINI_LIVE && geminiKey.isBlank()) {
+            SessionBus.add("No Gemini API key saved; using Android Speech")
+        }
+        val onPartialCb: (String) -> Unit = { text ->
+            heardSpeech()
+            SessionBus.heard.value = text
+            statusOverlay.updateHeard(text)
+            agent.onHeard(text, final = false)
+        }
+        val onFinalCb: (String, List<String>) -> Unit = { text, others ->
+            if (text.isNotBlank()) {
                 heardSpeech()
                 SessionBus.heard.value = text
                 statusOverlay.updateHeard(text)
-                agent.onHeard(text, final = false)
-            },
-            onFinal = { text, others ->
-                if (text.isNotBlank()) {
-                    heardSpeech()
-                    SessionBus.heard.value = text
-                    statusOverlay.updateHeard(text)
-                }
-                agent.onHeard(text, final = true, alsoHeard = others)
-            },
-            onProblem = { problem ->
-                SessionBus.add(problem)
-                statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
-            },
-            onNote = { note -> SessionBus.add(note) },
-            choose = { guesses -> Hearing.pick(guesses, knownApps) },
-            onBargeIn = {
-                voice.quiet()
-                SessionBus.add("You spoke over me, so I stopped talking")
-            },
-            onVoice = {
-                // While a video or music plays, its own sound would pause the work: wait for words instead.
-                val audio = getSystemService(AudioManager::class.java)
-                if (audio?.isMusicActive != true) {
-                    heardSpeech()
-                    agent.onVoice()
-                }
-            },
-            onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
-        )
+            }
+            agent.onHeard(text, final = true, alsoHeard = others)
+        }
+        val onProblemCb: (String) -> Unit = { problem ->
+            SessionBus.add(problem)
+            statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
+        }
+        val onNoteCb: (String) -> Unit = { note -> SessionBus.add(note) }
+        val onBargeInCb: () -> Unit = {
+            voice.quiet()
+            SessionBus.add("You spoke over me, so I stopped talking")
+        }
+        val onVoiceCb: () -> Unit = {
+            // While a video or music plays, its own sound would pause the work: wait for words instead.
+            val audio = getSystemService(AudioManager::class.java)
+            if (audio?.isMusicActive != true) {
+                heardSpeech()
+                agent.onVoice()
+            }
+        }
+        val onSpeechEndCb: () -> Unit = { activity.speechEnded(SystemClock.elapsedRealtime()) }
+
+        val listener: VoiceInput = if (selectedEngine == VoiceEngine.GEMINI_LIVE) {
+            GeminiLiveListener(
+                apiKey = geminiKey,
+                language = settings.language,
+                onPartial = onPartialCb,
+                onFinal = onFinalCb,
+                onProblem = onProblemCb,
+                onNote = onNoteCb,
+                onBargeIn = onBargeInCb,
+                onVoice = onVoiceCb,
+                onSpeechEnd = onSpeechEndCb,
+                parentScope = sessionScope,
+            )
+        } else {
+            SpeechListener(
+                context = this,
+                language = settings.language,
+                onPartial = onPartialCb,
+                onFinal = onFinalCb,
+                onProblem = onProblemCb,
+                onNote = onNoteCb,
+                choose = { guesses -> Hearing.pick(guesses, knownApps) },
+                onBargeIn = onBargeInCb,
+                onVoice = onVoiceCb,
+                onSpeechEnd = onSpeechEndCb,
+            )
+        }
         speech = listener
         listener.start()
+        SessionBus.add(
+            if (selectedEngine == VoiceEngine.GEMINI_LIVE) {
+                "Listening engine: Gemini Live (SkyTaps)"
+            } else {
+                "Listening engine: Android / Local Speech"
+            },
+        )
         sessionScope.launch {
             knownApps = hands.installedApps()
             listener.bias = Hearing.biasing(knownApps)

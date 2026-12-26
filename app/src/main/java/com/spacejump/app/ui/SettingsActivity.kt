@@ -101,9 +101,15 @@ class SettingsActivity : AppCompatActivity() {
             editKey()
         })
 
+        val geminiKey = secrets.geminiApiKey
+        setupRows.addView(row("Gemini API key", if (geminiKey.isBlank()) "Optional" else "Saved · …${geminiKey.takeLast(4)}", done = if (geminiKey.isBlank()) null else true) {
+            editGeminiKey()
+        })
+
         modelRows.removeAllViews()
         modelRows.addView(row("Main", Names.model(settings.primaryModel)) { pickModel(main = true) })
         modelRows.addView(row("Backup", Names.model(settings.fallbackModel)) { pickModel(main = false) })
+        modelRows.addView(row("Voice engine", Names.voiceEngine(settings.voiceEngine)) { pickVoiceEngine() })
         modelRows.addView(row("Speech language", Names.language(settings.language)) { pickLanguage() })
 
         helpRows.removeAllViews()
@@ -186,6 +192,28 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun editGeminiKey() {
+        val field = input("AIza…", password = true)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Gemini API key")
+            .setMessage("Create one at aistudio.google.com/apikey. Used only for Gemini Live listening and stored encrypted on this phone.")
+            .setView(padded(field))
+            .setPositiveButton("Save") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.isNotEmpty()) {
+                    secrets.geminiApiKey = value
+                    toast("Gemini key saved")
+                }
+                render()
+            }
+            .setNeutralButton("Remove") { _, _ ->
+                secrets.geminiApiKey = ""
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun pickModel(main: Boolean) {
         val ids = Names.modelIds + (if (main) emptyList() else listOf(""))
         val labels = ids.map { Names.model(it) } + "Custom model ID…"
@@ -243,6 +271,23 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("Speech language")
             .setSingleChoiceItems(labels, codes.indexOf(settings.language).coerceAtLeast(0)) { dialog, which ->
                 settings.language = codes[which]
+                dialog.dismiss()
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun pickVoiceEngine() {
+        val codes = Names.voiceEngines.keys.toList()
+        val secondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val labels: Array<CharSequence> = Names.voiceEngines.map { (code, name) ->
+            choice(name, Names.voiceEngineNotes[code], secondary)
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Voice engine")
+            .setSingleChoiceItems(labels, codes.indexOf(settings.voiceEngine).coerceAtLeast(0)) { dialog, which ->
+                settings.voiceEngine = codes[which]
                 dialog.dismiss()
                 render()
             }
